@@ -1,5 +1,7 @@
 package it.ansmi.tocsar.backend
 
+import it.ansmi.tocsar.geo.TrackPoint
+
 /**
  * Sessione operatore sul TOC (tabella DB: squad_sessions / squads).
  * Un operatore = una riga anagrafica, come una "squadra" in gestSQUADRE.
@@ -37,6 +39,14 @@ data class LiveOperatorPin(
     val mapColorHex: String,
     val mapIconKey: String,
     val accuracyM: Double?,
+)
+
+/** Traccia TRK in registrazione di un peer visibile. */
+data class PeerLiveTrail(
+    val sessionId: String,
+    val operatorCode: String,
+    val mapColorHex: String,
+    val points: List<TrackPoint>,
 )
 
 /** Riga elenco admin: operatori con sessione online (anche senza fix GPS). */

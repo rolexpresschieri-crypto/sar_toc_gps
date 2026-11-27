@@ -115,7 +115,7 @@ fun App() {
         OperatorSessionStore.saveSessionId(backend.sessionId)
         OperatorSessionStore.saveOrganizationCode(backend.organizationCode)
         rememberedOrgCode = backend.organizationCode
-        val started = OperatorGpsTracking.start(backend.sessionId)
+        val started = OperatorGpsTracking.start(backend.sessionId, backend.organizationId)
         gpsStatusLabel =
             if (started) {
                 OperatorGpsTracking.statusLabel()

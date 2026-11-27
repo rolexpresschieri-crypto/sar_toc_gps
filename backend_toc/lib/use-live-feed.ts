@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addAckedPhotoId, readAckedPhotoIds } from "@/lib/acked-photos";
-import { liveSquadsFromSessionRows, type LiveSquad } from "@/lib/live-squads";
+import {
+  liveSquadsFromSessionRows,
+  normalizeMapColor,
+  type LiveSquad,
+  type LiveTrail,
+  type LiveTrailPoint,
+} from "@/lib/live-squads";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 const POLL_MS = 4000;
@@ -47,6 +53,7 @@ export function useLiveFeed(
   enabled: boolean,
 ) {
   const [squads, setSquads] = useState<LiveSquad[]>([]);
+  const [liveTrails, setLiveTrails] = useState<LiveTrail[]>([]);
   const [alarms, setAlarms] = useState<PendingAlarm[]>([]);
   const [photos, setPhotos] = useState<FieldPhoto[]>([]);
   const [outbound, setOutbound] = useState<OutboundPush[]>([]);
@@ -56,6 +63,7 @@ export function useLiveFeed(
   const loadLive = useCallback(async () => {
     if (!supabase || !orgId) {
       setSquads([]);
+      setLiveTrails([]);
       setAlarms([]);
       setPhotos([]);
       setOutbound([]);
@@ -63,7 +71,7 @@ export function useLiveFeed(
     }
     const photoSelect =
       "id, squad_code, squad_name, latitude, longitude, accuracy_m, note, storage_path, created_at, session_id";
-    const [sessionsRes, alarmsRes, photosRes, eventsRes] = await Promise.all([
+    const [sessionsRes, trailsRes, alarmsRes, photosRes, eventsRes] = await Promise.all([
       supabase
         .from("squad_sessions")
         .select(
@@ -71,6 +79,12 @@ export function useLiveFeed(
         )
         .eq("is_online", true)
         .eq("organization_id", orgId),
+      supabase
+        .from("squad_live_trails")
+        .select("session_id,is_recording,points")
+        .eq("organization_id", orgId)
+        .eq("is_recording", true)
+        .limit(100),
       supabase
         .from("squad_alarms")
         .select("id, squad_code, squad_name, message, created_at, session_id")
@@ -89,11 +103,61 @@ export function useLiveFeed(
       supabase.from("events").select("id").eq("organization_id", orgId),
     ]);
 
+    let nextSquads: LiveSquad[] | null = null;
     if (sessionsRes.error) {
       setStatusMessage(sessionsRes.error.message);
     } else {
-      setSquads(liveSquadsFromSessionRows((sessionsRes.data ?? []) as Record<string, unknown>[]));
+      nextSquads = liveSquadsFromSessionRows((sessionsRes.data ?? []) as Record<string, unknown>[]);
+      setSquads(nextSquads);
       setStatusMessage(null);
+    }
+
+    // Trail solo se abbiamo sessioni aggiornate (stesso filtro pin online).
+    if (nextSquads) {
+      if (trailsRes.error) {
+        setLiveTrails([]);
+      } else {
+        const bySession = new Map(nextSquads.map((s) => [s.sessionId, s]));
+        const nextTrails: LiveTrail[] = [];
+        for (const raw of (trailsRes.data ?? []) as Record<string, unknown>[]) {
+          const sessionId = String(raw.session_id ?? "");
+          if (!sessionId || !raw.is_recording) {
+            continue;
+          }
+          const squad = bySession.get(sessionId);
+          if (!squad) {
+            continue;
+          }
+          const rawPoints = Array.isArray(raw.points) ? raw.points : [];
+          const points: LiveTrailPoint[] = [];
+          for (const item of rawPoints) {
+            if (!item || typeof item !== "object") {
+              continue;
+            }
+            const p = item as Record<string, unknown>;
+            const lat = Number(p.lat);
+            const lon = Number(p.lon);
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+              continue;
+            }
+            points.push({
+              lat,
+              lon,
+              t: typeof p.t === "number" ? p.t : undefined,
+              gap: Boolean(p.gap),
+            });
+          }
+          if (points.length < 2) {
+            continue;
+          }
+          nextTrails.push({
+            sessionId,
+            mapColor: normalizeMapColor(squad.mapColor),
+            points,
+          });
+        }
+        setLiveTrails(nextTrails);
+      }
     }
     if (alarmsRes.error) {
       setStatusMessage(alarmsRes.error.message);
@@ -179,6 +243,7 @@ export function useLiveFeed(
 
   return {
     squads,
+    liveTrails,
     alarms,
     setAlarms,
     photos,

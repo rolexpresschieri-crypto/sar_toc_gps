@@ -100,6 +100,7 @@ private class IosMapRuntime {
     var lastOverlayKey: String? = null
     var lastOperatorsKey: String? = null
     var lastLiveTrailSize: Int = -1
+    var lastPeerLiveTrailsKey: String? = null
     var lastFollowKey: String? = null
     var lastFitKey: String? = null
     var lastHeading: Float = Float.NaN
@@ -111,6 +112,7 @@ private class IosMapRuntime {
     var tileOverlays: List<MKTileOverlay> = emptyList()
     var trackOverlays: List<MKPolyline> = emptyList()
     var liveTrailOverlays: List<MKPolyline> = emptyList()
+    var peerLiveTrailOverlays: List<MKPolyline> = emptyList()
     var navLine: MKPolyline? = null
     var measureLine: MKPolyline? = null
     var comuneOverlays: List<MKPolygon> = emptyList()
@@ -258,10 +260,12 @@ actual fun PlatformMapLayer(
                 state.userAdjustedView = false
                 state.lastFitKey = null
                 state.lastLiveTrailSize = -1
+                state.lastPeerLiveTrailsKey = null
                 state.lastOperatorsKey = null
             }
 
             updateLiveTrail(map, state, model)
+            updatePeerLiveTrails(map, state, model)
             updateOnlinePins(map, state, model)
             updateNavAndMeasure(map, state, model, deviceLat, deviceLon)
             updateGpsPin(map, state, model, followMode, deviceLat, deviceLon)
@@ -487,6 +491,40 @@ private fun updateLiveTrail(map: MKMapView, state: IosMapRuntime, model: GpsMapM
         next.add(line)
     }
     state.liveTrailOverlays = next
+}
+
+private fun peerLiveTrailsKey(model: GpsMapModel): String =
+    model.peerLiveTrails.joinToString("|") { trail ->
+        val last = trail.points.lastOrNull()
+        val tip =
+            if (last != null) {
+                "${(last.lat * 1e5).toInt()}:${(last.lon * 1e5).toInt()}"
+            } else {
+                "-"
+            }
+        "${trail.sessionId}:${trail.points.size}:$tip:${trail.mapColorHex}"
+    }
+
+@OptIn(ExperimentalForeignApi::class)
+private fun updatePeerLiveTrails(map: MKMapView, state: IosMapRuntime, model: GpsMapModel) {
+    val key = peerLiveTrailsKey(model)
+    if (key == state.lastPeerLiveTrailsKey) return
+    state.lastPeerLiveTrailsKey = key
+    state.peerLiveTrailOverlays.forEach { map.removeOverlay(it) }
+    state.polyStyles.removeAll { style ->
+        state.peerLiveTrailOverlays.any { sameNative(it, style.overlay) }
+    }
+    val next = mutableListOf<MKPolyline>()
+    for (trail in model.peerLiveTrails) {
+        val color = colorFromHex(trail.mapColorHex, fallback = 0x079B42)
+        for (segment in splitTrackSegments(trail.points).filter { it.size >= 2 }) {
+            val line = polylineOf(segment) ?: continue
+            registerPoly(state, line, color, 3.5)
+            map.addOverlay(line, level = MKOverlayLevelAboveRoads)
+            next.add(line)
+        }
+    }
+    state.peerLiveTrailOverlays = next
 }
 
 @OptIn(ExperimentalForeignApi::class)

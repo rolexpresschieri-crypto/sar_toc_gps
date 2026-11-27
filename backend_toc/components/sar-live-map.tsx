@@ -15,7 +15,12 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
-import { hasCoordinates, type LiveSquad } from "@/lib/live-squads";
+import {
+  hasCoordinates,
+  splitTrailSegments,
+  type LiveSquad,
+  type LiveTrail,
+} from "@/lib/live-squads";
 import { getMapTileConfig, type LayerMode } from "@/lib/map-layers";
 import { loadComuneBoundariesWithGeo, type ComuneBoundary } from "@/lib/comune-boundaries";
 import {
@@ -341,6 +346,7 @@ function MapToolClicks({
 
 export default function SarLiveMap({
   squads,
+  liveTrails = [],
   selectedSessionId,
   alarmingSessionIds,
   stationarySessionIds,
@@ -352,6 +358,8 @@ export default function SarLiveMap({
   organizationCode,
 }: {
   squads: LiveSquad[];
+  /** TRK in registrazione (live) — sotto i pin, senza fit automatico. */
+  liveTrails?: LiveTrail[];
   selectedSessionId: string | null;
   alarmingSessionIds: ReadonlySet<string>;
   /** Online fermi da soglia (cerchi concentrici rossi). */
@@ -1027,6 +1035,16 @@ export default function SarLiveMap({
             </Tooltip>
           </CircleMarker>
         ) : null}
+        {liveTrails.flatMap((trail) =>
+          splitTrailSegments(trail.points).map((segment, index) => (
+            <Polyline
+              key={`live-trail:${trail.sessionId}:${index}`}
+              positions={segment}
+              pathOptions={{ color: trail.mapColor, weight: 4, opacity: 0.9 }}
+              interactive={false}
+            />
+          )),
+        )}
         {squads.filter(hasCoordinates).flatMap((s) => {
           const alarming = alarmingSessionIds.has(s.sessionId);
           const stationary = Boolean(stationarySessionIds?.has(s.sessionId));

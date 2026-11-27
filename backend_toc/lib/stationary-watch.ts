@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { hasCoordinates, type LiveSquad } from "@/lib/live-squads";
 
-/** Test: 20 s. Produzione prevista: 120_000 (2 min). */
-export const STATIONARY_THRESHOLD_MS = 20_000;
+/** Produzione: 2 minuti. */
+export const STATIONARY_THRESHOLD_MS = 120_000;
 /** Durata allarme sonoro (bip-bip-bip). */
 export const STATIONARY_SOUND_MS = 15_000;
 /** Spostamento oltre questa soglia = di nuovo in moto. */

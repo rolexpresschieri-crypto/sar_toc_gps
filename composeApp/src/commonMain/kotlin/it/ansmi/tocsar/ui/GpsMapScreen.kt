@@ -68,6 +68,8 @@ import it.ansmi.tocsar.geo.trackHorizDistanceM
 import it.ansmi.tocsar.geo.isFresh
 import it.ansmi.tocsar.geo.bearingDeg
 import it.ansmi.tocsar.backend.LiveOperatorPin
+import it.ansmi.tocsar.backend.OperatorSessionStore
+import it.ansmi.tocsar.backend.PeerLiveTrail
 import it.ansmi.tocsar.backend.isTocAdminOperator
 import it.ansmi.tocsar.stationary.LupoStationaryController
 import androidx.compose.runtime.collectAsState
@@ -95,6 +97,8 @@ data class GpsMapModel(
     val organizationId: String = "",
     /** Altri operatori online visibili al navigatore corrente. */
     val liveOperators: List<LiveOperatorPin> = emptyList(),
+    /** Tracce TRK in registrazione dei peer visibili (stesso filtro pin). */
+    val peerLiveTrails: List<PeerLiveTrail> = emptyList(),
     /** Sessioni in allarme fermo (cerchi concentrici) — tipicamente solo per LUPO. */
     val stationarySessionIds: Set<String> = emptySet(),
     val measureA: MapMeasurePoint? = null,
@@ -236,6 +240,7 @@ fun GpsMapScreen(
     var batteryPct by remember { mutableStateOf(readBatteryPercent()) }
     var heading by remember { mutableStateOf<Double?>(null) }
     var liveOperators by remember { mutableStateOf<List<LiveOperatorPin>>(emptyList()) }
+    var peerLiveTrails by remember { mutableStateOf<List<PeerLiveTrail>>(emptyList()) }
     var measureA by remember { mutableStateOf<MapMeasurePoint?>(null) }
     var measureB by remember { mutableStateOf<MapMeasurePoint?>(null) }
     val stationaryIds by LupoStationaryController.stationaryIds.collectAsState()
@@ -259,9 +264,11 @@ fun GpsMapScreen(
         val orgId = model.organizationId.trim()
         if (orgId.isEmpty()) {
             liveOperators = emptyList()
+            peerLiveTrails = emptyList()
             return@LaunchedEffect
         }
         while (isActive) {
+            val selfSid = OperatorSessionStore.loadSessionId()
             runCatching { api.loadLiveOperators(selfCode, orgId) }
                 .onSuccess { all ->
                     // Escludi te stesso: sei già la freccia GPS
@@ -269,6 +276,8 @@ fun GpsMapScreen(
                         !it.operatorCode.equals(selfCode, ignoreCase = true)
                     }
                 }
+            runCatching { api.loadPeerLiveTrails(selfCode, orgId, selfSid) }
+                .onSuccess { peerLiveTrails = it }
             delay(2_000L)
         }
     }
@@ -312,6 +321,7 @@ fun GpsMapScreen(
     val markerLabel = selfCode
     val mapModel = model.copy(
         liveOperators = liveOperators,
+        peerLiveTrails = peerLiveTrails,
         stationarySessionIds = if (showStationaryRings) stationaryIds else emptySet(),
         measureA = measureA,
         measureB = measureB,

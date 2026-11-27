@@ -9,17 +9,18 @@ import it.ansmi.tocsar.geo.TrackPoint
 object GpsTrackingController {
     private const val TAG = "GpsTrackingController"
 
-    fun start(context: Context, sessionId: String): Boolean {
+    fun start(context: Context, sessionId: String, organizationId: String = ""): Boolean {
         val appContext = context.applicationContext
         if (!GpsLocationPermissions.hasFineLocation(appContext)) {
             Log.w(TAG, "start: permesso posizione assente")
             return false
         }
-        GpsTrackingSessionStore.save(appContext, sessionId)
+        GpsTrackingSessionStore.save(appContext, sessionId, organizationId)
         val intent =
             Intent(appContext, OperatorGpsForegroundService::class.java).apply {
                 action = OperatorGpsForegroundService.ACTION_START
                 putExtra(OperatorGpsForegroundService.EXTRA_SESSION_ID, sessionId)
+                putExtra(OperatorGpsForegroundService.EXTRA_ORGANIZATION_ID, organizationId)
             }
         return try {
             ContextCompat.startForegroundService(appContext, intent)

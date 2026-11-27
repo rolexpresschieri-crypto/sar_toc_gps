@@ -5,9 +5,9 @@ import it.ansmi.tocsar.location.GpsTrackingController
 import it.ansmi.tocsar.location.GpsTrackingRuntime
 
 actual object OperatorGpsTracking {
-    actual fun start(sessionId: String): Boolean {
+    actual fun start(sessionId: String, organizationId: String): Boolean {
         val ctx = runCatching { AndroidAppContext.require() }.getOrNull() ?: return false
-        return GpsTrackingController.start(ctx, sessionId)
+        return GpsTrackingController.start(ctx, sessionId, organizationId)
     }
 
     actual fun stop() {

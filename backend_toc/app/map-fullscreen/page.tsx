@@ -46,7 +46,11 @@ function MapFullscreenContent() {
   }, [searchParams]);
 
   const orgId = session?.organizationId ?? null;
-  const { squads, alarms, loadLive } = useLiveFeed(supabase, orgId, Boolean(session && supabase));
+  const { squads, liveTrails, alarms, loadLive } = useLiveFeed(
+    supabase,
+    orgId,
+    Boolean(session && supabase),
+  );
 
   const alarmingIds = useMemo(
     () => new Set(alarms.map((a) => a.session_id)),
@@ -136,6 +140,7 @@ function MapFullscreenContent() {
       <div ref={mapRef} className={styles.mapWrap}>
         <SarLiveMap
           squads={squads}
+          liveTrails={liveTrails}
           selectedSessionId={selectedSessionId}
           alarmingSessionIds={alarmingIds}
           stationarySessionIds={stationaryIds}

@@ -20,6 +20,7 @@ import it.ansmi.tocsar.backend.loadTocSarConfig
 import it.ansmi.tocsar.showTocPushNotification
 import it.ansmi.tocsar.geo.GeoFix
 import it.ansmi.tocsar.geo.GpsPublishPolicy
+import it.ansmi.tocsar.geo.LiveTrailSync
 import it.ansmi.tocsar.geo.TrackPoint
 import it.ansmi.tocsar.geo.createLocationGateway
 import it.ansmi.tocsar.geo.isTrackGap
@@ -45,6 +46,7 @@ class OperatorGpsForegroundService : Service() {
     }
 
     private var sessionId: String? = null
+    private var organizationId: String? = null
     private var stopLocationUpdates: (() -> Unit)? = null
     private var heartbeatJob: Job? = null
     private var sessionWatchJob: Job? = null
@@ -72,27 +74,38 @@ class OperatorGpsForegroundService : Service() {
             }
             ACTION_START_TRK -> {
                 val sid = sessionId ?: GpsTrackingSessionStore.load(this)
+                val org =
+                    organizationId
+                        ?: intent.getStringExtra(EXTRA_ORGANIZATION_ID)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: GpsTrackingSessionStore.loadOrganizationId(this)
                 if (sessionId == null) {
-                    if (sid.isNullOrBlank() || !beginTracking(sid)) {
+                    if (sid.isNullOrBlank() || !beginTracking(sid, org)) {
                         stopSelf()
                         return START_NOT_STICKY
                     }
+                } else if (!org.isNullOrBlank()) {
+                    organizationId = org
                 }
+                serviceScope.launch { publishLiveTrail(force = true) }
                 return START_STICKY
             }
             ACTION_STOP_TRK -> {
                 lastTrackFix = null
                 lastAcceptedWallMs = 0L
+                serviceScope.launch { clearPublishedLiveTrail() }
                 return START_STICKY
             }
             ACTION_START -> {
                 val id = intent.getStringExtra(EXTRA_SESSION_ID)?.trim()?.takeIf { it.isNotEmpty() }
                     ?: GpsTrackingSessionStore.load(this)
+                val org =
+                    intent.getStringExtra(EXTRA_ORGANIZATION_ID)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: GpsTrackingSessionStore.loadOrganizationId(this)
                 if (id.isNullOrBlank()) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                if (!beginTracking(id)) {
+                if (!beginTracking(id, org)) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -102,7 +115,10 @@ class OperatorGpsForegroundService : Service() {
                 // Android riavvia START_STICKY con intent null: riprendi dalla sessione salvata.
                 val id = intent?.getStringExtra(EXTRA_SESSION_ID)?.trim()?.takeIf { it.isNotEmpty() }
                     ?: GpsTrackingSessionStore.load(this)
-                if (id.isNullOrBlank() || !beginTracking(id)) {
+                val org =
+                    intent?.getStringExtra(EXTRA_ORGANIZATION_ID)?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: GpsTrackingSessionStore.loadOrganizationId(this)
+                if (id.isNullOrBlank() || !beginTracking(id, org)) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -117,14 +133,17 @@ class OperatorGpsForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun beginTracking(id: String): Boolean {
+    private fun beginTracking(id: String, orgId: String? = null): Boolean {
         if (!GpsLocationPermissions.hasFineLocation(this)) {
             Log.w(TAG, "beginTracking: permesso posizione assente")
             return false
         }
         return try {
             sessionId = id
-            GpsTrackingSessionStore.save(this, id)
+            organizationId =
+                orgId?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: GpsTrackingSessionStore.loadOrganizationId(this)
+            GpsTrackingSessionStore.save(this, id, organizationId.orEmpty())
             val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ServiceCompat.startForeground(
@@ -211,7 +230,7 @@ class OperatorGpsForegroundService : Service() {
         )
     }
 
-    private fun maybeRecordTrk(fix: GeoFix, now: Long) {
+    private suspend fun maybeRecordTrk(fix: GeoFix, now: Long) {
         if (!GpsTrackingRuntime.trkRecording) return
         if (!fix.isGpsProvider && now - lastGpsWallMs < 8_000L) return
         val lastPoint = GpsTrackingRuntime.trkSnapshot().lastOrNull()
@@ -240,6 +259,27 @@ class OperatorGpsForegroundService : Service() {
         )
         lastTrackFix = fix
         lastAcceptedWallMs = now
+        publishLiveTrail(force = false)
+    }
+
+    private suspend fun publishLiveTrail(force: Boolean) {
+        if (!GpsTrackingRuntime.trkRecording) return
+        val sid = sessionId ?: return
+        val orgId = organizationId ?: return
+        val api = facade ?: return
+        LiveTrailSync.publishNow(
+            api = api,
+            sessionId = sid,
+            organizationId = orgId,
+            points = GpsTrackingRuntime.trkSnapshot(),
+            force = force,
+        )
+    }
+
+    private suspend fun clearPublishedLiveTrail() {
+        val sid = sessionId ?: return
+        val api = facade ?: return
+        LiveTrailSync.clear(api, sid)
     }
 
     private suspend fun maybePublish(position: GpsPosition) {
@@ -322,8 +362,15 @@ class OperatorGpsForegroundService : Service() {
     }
 
     private fun shutdown() {
+        val sid = sessionId
+        val api = facade
+        if (!sid.isNullOrBlank() && api != null) {
+            // Best-effort: cancel non aspetta; il delete logout lato repo è backup.
+            serviceScope.launch { LiveTrailSync.clear(api, sid) }
+        }
         shutdownStreams()
         sessionId = null
+        organizationId = null
         GpsTrackingRuntime.clear()
     }
 
@@ -337,5 +384,6 @@ class OperatorGpsForegroundService : Service() {
         const val ACTION_START_TRK = "it.ansmi.tocsar.gps.START_TRK"
         const val ACTION_STOP_TRK = "it.ansmi.tocsar.gps.STOP_TRK"
         const val EXTRA_SESSION_ID = "session_id"
+        const val EXTRA_ORGANIZATION_ID = "organization_id"
     }
 }

@@ -98,9 +98,11 @@ private class MapRuntimeState {
     var lastFitKey: String? = null
     var userAdjustedView: Boolean = false
     var lastLiveTrailSize: Int = 0
+    var lastPeerLiveTrailsKey: String? = null
     var lastLiveOperatorsKey: String? = null
     var navLine: Polyline? = null
     var liveTrailLines: MutableList<Polyline> = mutableListOf()
+    var peerLiveTrailLines: MutableList<Polyline> = mutableListOf()
     var operatorMarkers: MutableList<Marker> = mutableListOf()
     var waypointMarkers: MutableList<Marker> = mutableListOf()
     var measureLine: Polyline? = null
@@ -349,10 +351,12 @@ private fun rebuildOverlays(
     state.gpsMarker = null
     state.baseMarker = null
     state.liveTrailLines.clear()
+    state.peerLiveTrailLines.clear()
     state.operatorMarkers.clear()
     state.waypointMarkers.clear()
     state.measureLine = null
     state.lastLiveTrailSize = -1
+    state.lastPeerLiveTrailsKey = null
     state.lastLiveOperatorsKey = null
     state.comunePolygons.clear()
     state.lastConfiniKey = null
@@ -608,6 +612,7 @@ private fun applyLive(
     }
 
     updateLiveTrail(map, model, state)
+    updatePeerLiveTrails(map, model, state)
     updateOnlineOperatorMarkers(map, model, state)
 
     val baseLat = model.baseLat
@@ -898,6 +903,57 @@ private fun updateLiveTrail(
         }
         state.liveTrailLines.add(line)
         map.overlays.add(line)
+    }
+}
+
+private fun peerLiveTrailsKey(model: GpsMapModel): String =
+    model.peerLiveTrails.joinToString("|") { trail ->
+        val last = trail.points.lastOrNull()
+        val tip =
+            if (last != null) {
+                "${(last.lat * 1e5).toInt()}:${(last.lon * 1e5).toInt()}"
+            } else {
+                "-"
+            }
+        "${trail.sessionId}:${trail.points.size}:$tip:${trail.mapColorHex}"
+    }
+
+/** Trail TRK dei peer visibili: sotto i marker, senza refit zoom. */
+private fun updatePeerLiveTrails(
+    map: MapView,
+    model: GpsMapModel,
+    state: MapRuntimeState,
+) {
+    val key = peerLiveTrailsKey(model)
+    if (key == state.lastPeerLiveTrailsKey) return
+    state.lastPeerLiveTrailsKey = key
+
+    state.peerLiveTrailLines.forEach { map.overlays.remove(it) }
+    state.peerLiveTrailLines.clear()
+
+    for (trail in model.peerLiveTrails) {
+        val color =
+            runCatching {
+                AndroidColor.parseColor(
+                    if (trail.mapColorHex.startsWith("#")) trail.mapColorHex else "#${trail.mapColorHex}",
+                )
+            }.getOrElse { AndroidColor.parseColor("#079B42") }
+        for (segment in splitTrackSegments(trail.points).filter { it.size >= 2 }) {
+            val line =
+                Polyline().apply {
+                    title = "PEER_TRK_${trail.sessionId}"
+                    setPoints(segment.map { GeoPoint(it.lat, it.lon) })
+                    outlinePaint.color = color
+                    outlinePaint.strokeWidth = 9f
+                }
+            state.peerLiveTrailLines.add(line)
+            // Inserisci sotto i marker operatori se già presenti
+            val insertAt =
+                state.operatorMarkers.firstOrNull()?.let { map.overlays.indexOf(it) }
+                    ?.takeIf { it >= 0 }
+                    ?: map.overlays.size
+            map.overlays.add(insertAt, line)
+        }
     }
 }
 

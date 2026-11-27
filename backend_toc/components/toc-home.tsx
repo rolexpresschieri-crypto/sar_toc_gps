@@ -125,6 +125,7 @@ export default function TocHome() {
   const orgId = session?.organizationId ?? null;
   const {
     squads,
+    liveTrails,
     alarms,
     setAlarms,
     photos,
@@ -798,6 +799,7 @@ export default function TocHome() {
             <div className={styles.mapPane}>
               <SarLiveMap
                 squads={squads}
+                liveTrails={liveTrails}
                 selectedSessionId={selectedSessionId}
                 alarmingSessionIds={alarmingIds}
                 stationarySessionIds={stationaryIds}

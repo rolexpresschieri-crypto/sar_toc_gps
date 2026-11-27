@@ -3,6 +3,7 @@ package it.ansmi.tocsar.backend.network
 import it.ansmi.tocsar.backend.TocSarConfig
 import it.ansmi.tocsar.backend.TocSarException
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -120,6 +121,36 @@ internal class SupabaseRestClient(
             preferMinimal()
             contentType(ContentType.Application.Json)
             setBody(body)
+        }
+        ensureSuccess(response)
+    }
+
+    /** Upsert PostgREST (PK / on_conflict). */
+    suspend fun upsert(
+        table: String,
+        body: Any,
+        onConflict: String,
+    ) {
+        val response = http.post("${config.restBaseUrl}$table") {
+            authHeaders()
+            header("Prefer", "resolution=merge-duplicates,return=minimal")
+            parameter("on_conflict", onConflict)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        ensureSuccess(response)
+    }
+
+    suspend fun delete(
+        table: String,
+        filters: List<Pair<String, String>>,
+    ) {
+        val response = http.delete("${config.restBaseUrl}$table") {
+            authHeaders()
+            preferMinimal()
+            filters.forEach { (column, value) ->
+                parameter(column, "eq.$value")
+            }
         }
         ensureSuccess(response)
     }

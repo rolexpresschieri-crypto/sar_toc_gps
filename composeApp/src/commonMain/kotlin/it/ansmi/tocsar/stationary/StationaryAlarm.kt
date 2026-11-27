@@ -9,8 +9,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** Test: 20 s. Produzione prevista: 120_000 (2 min). */
-const val STATIONARY_THRESHOLD_MS = 20_000L
+/** Produzione: 2 minuti. */
+const val STATIONARY_THRESHOLD_MS = 120_000L
 const val STATIONARY_SOUND_MS = 15_000L
 const val STATIONARY_MOVE_M = 10.0
 

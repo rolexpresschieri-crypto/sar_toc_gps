@@ -211,3 +211,29 @@ internal data class TrackLogInsertBody(
     @SerialName("elev_loss_m") val elevLossM: Double,
     @SerialName("n_points") val nPoints: Int,
 )
+
+@Serializable
+internal data class LiveTrailPointDto(
+    val lat: Double,
+    val lon: Double,
+    val t: Long = 0L,
+    val gap: Boolean = false,
+)
+
+@Serializable
+internal data class LiveTrailUpsertBody(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("organization_id") val organizationId: String,
+    @SerialName("is_recording") val isRecording: Boolean,
+    val points: List<LiveTrailPointDto>,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+@Serializable
+internal data class LiveTrailRow(
+    @SerialName("session_id") val sessionId: String,
+    @SerialName("organization_id") val organizationId: String? = null,
+    @SerialName("is_recording") val isRecording: Boolean = true,
+    val points: List<LiveTrailPointDto> = emptyList(),
+    @SerialName("updated_at") val updatedAt: String? = null,
+)

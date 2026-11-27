@@ -18,6 +18,9 @@ import it.ansmi.tocsar.backend.network.MissionGpsFileRow
 import it.ansmi.tocsar.backend.network.SquadAlarmInsertBody
 import it.ansmi.tocsar.backend.network.TocPushDismissPatchBody
 import it.ansmi.tocsar.backend.network.TocPushLogRow
+import it.ansmi.tocsar.backend.network.LiveTrailPointDto
+import it.ansmi.tocsar.backend.network.LiveTrailRow
+import it.ansmi.tocsar.backend.network.LiveTrailUpsertBody
 import it.ansmi.tocsar.backend.network.TrackLogInsertBody
 import it.ansmi.tocsar.backend.network.SupabaseRestClient
 import it.ansmi.tocsar.geo.ComuneBoundaryGeom
@@ -25,6 +28,7 @@ import it.ansmi.tocsar.geo.MapTrackOverlay
 import it.ansmi.tocsar.geo.nameFromComuneGeoJson
 import it.ansmi.tocsar.geo.parseComuneGeoJson
 import it.ansmi.tocsar.geo.MissionGpsContent
+import it.ansmi.tocsar.geo.TrackPoint
 import it.ansmi.tocsar.geo.TrackStats
 import it.ansmi.tocsar.geo.WaypointItem
 import it.ansmi.tocsar.geo.missionFolderFromStoragePath
@@ -189,6 +193,7 @@ class OperatorRepository(
             filters = listOf("id" to id),
             body = LogoutPatchBody(isOnline = false, logoutAt = now),
         )
+        clearLiveTrail(id)
     }
 
     suspend fun logoutOperator(session: OperatorBackendSession) {
@@ -198,6 +203,7 @@ class OperatorRepository(
             filters = listOf("id" to session.sessionId),
             body = LogoutPatchBody(isOnline = false, logoutAt = now),
         )
+        clearLiveTrail(session.sessionId)
         insertSessionAuthLogBestEffort(session, ACTION_LOGOUT)
     }
 
@@ -216,6 +222,107 @@ class OperatorRepository(
                     lastFixAt = nowIso(),
                 ),
         )
+    }
+
+    /** Pubblica (o aggiorna) il buffer TRK live per questa sessione. */
+    suspend fun upsertLiveTrail(
+        sessionId: String,
+        organizationId: String,
+        points: List<TrackPoint>,
+        isRecording: Boolean = true,
+    ) {
+        val sid = sessionId.trim()
+        val orgId = organizationId.trim()
+        if (sid.isEmpty() || orgId.isEmpty()) return
+        val capped =
+            points
+                .takeLast(LIVE_TRAIL_MAX_POINTS)
+                .map {
+                    LiveTrailPointDto(
+                        lat = it.lat,
+                        lon = it.lon,
+                        t = it.timeMs ?: 0L,
+                        gap = it.gapBefore,
+                    )
+                }
+        rest.upsert(
+            table = "squad_live_trails",
+            body =
+                LiveTrailUpsertBody(
+                    sessionId = sid,
+                    organizationId = orgId,
+                    isRecording = isRecording,
+                    points = capped,
+                    updatedAt = nowIso(),
+                ),
+            onConflict = "session_id",
+        )
+    }
+
+    suspend fun clearLiveTrail(sessionId: String) {
+        val sid = sessionId.trim()
+        if (sid.isEmpty()) return
+        runCatching {
+            rest.delete(
+                table = "squad_live_trails",
+                filters = listOf("session_id" to sid),
+            )
+        }
+    }
+
+    /**
+     * Trail live di peer visibili (stesso filtro pin: peer_visible + online + GPS).
+     * Esclude [selfSessionId].
+     */
+    suspend fun loadPeerLiveTrails(
+        viewerOperatorCode: String,
+        organizationId: String,
+        selfSessionId: String?,
+    ): List<PeerLiveTrail> {
+        val orgId = organizationId.trim()
+        if (orgId.isEmpty()) return emptyList()
+        val pins =
+            loadLiveOperators(viewerOperatorCode, orgId)
+                .associateBy { it.sessionId }
+        if (pins.isEmpty()) return emptyList()
+        val rows =
+            runCatching {
+                rest.getList(
+                    table = "squad_live_trails",
+                    select = "session_id,organization_id,is_recording,points,updated_at",
+                    eqFilters =
+                        listOf(
+                            "organization_id" to orgId,
+                            "is_recording" to "true",
+                        ),
+                    limit = 100,
+                ) { body ->
+                    json.decodeFromString<List<LiveTrailRow>>(body)
+                }
+            }.getOrDefault(emptyList())
+        val self = selfSessionId?.trim().orEmpty()
+        return rows.mapNotNull { row ->
+            if (row.sessionId == self) return@mapNotNull null
+            if (!row.isRecording) return@mapNotNull null
+            val pin = pins[row.sessionId] ?: return@mapNotNull null
+            val pts =
+                row.points.mapNotNull { p ->
+                    if (!p.lat.isFinite() || !p.lon.isFinite()) return@mapNotNull null
+                    TrackPoint(
+                        lat = p.lat,
+                        lon = p.lon,
+                        gapBefore = p.gap,
+                        timeMs = p.t.takeIf { it > 0L },
+                    )
+                }
+            if (pts.size < 2) return@mapNotNull null
+            PeerLiveTrail(
+                sessionId = row.sessionId,
+                operatorCode = pin.operatorCode,
+                mapColorHex = pin.mapColorHex,
+                points = pts,
+            )
+        }
     }
 
     suspend fun sendOperatorAlarm(
@@ -765,6 +872,7 @@ class OperatorRepository(
     }
 
     companion object {
+        private const val LIVE_TRAIL_MAX_POINTS = 400
         private const val ACTION_LOGIN = "login"
         private const val ACTION_LOGOUT = "logout"
     }

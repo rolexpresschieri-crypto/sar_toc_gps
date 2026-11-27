@@ -32,6 +32,48 @@ export function normalizeMapColor(raw: string | null | undefined): string {
   return "#079B42";
 }
 
+/** Punto TRK live (jsonb su squad_live_trails.points). */
+export type LiveTrailPoint = {
+  lat: number;
+  lon: number;
+  t?: number;
+  gap?: boolean;
+};
+
+/** Traccia TRK in registrazione di una sessione online. */
+export type LiveTrail = {
+  sessionId: string;
+  mapColor: string;
+  points: LiveTrailPoint[];
+};
+
+/** Spezza la traccia nei segmenti continui (salta i buchi GPS). */
+export function splitTrailSegments(
+  points: LiveTrailPoint[],
+): Array<Array<[number, number]>> {
+  if (points.length === 0) {
+    return [];
+  }
+  const segments: Array<Array<[number, number]>> = [];
+  let current: Array<[number, number]> = [];
+  for (const p of points) {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) {
+      continue;
+    }
+    if (p.gap && current.length > 0) {
+      if (current.length >= 2) {
+        segments.push(current);
+      }
+      current = [];
+    }
+    current.push([p.lat, p.lon]);
+  }
+  if (current.length >= 2) {
+    segments.push(current);
+  }
+  return segments;
+}
+
 type SquadEmbed = {
   squad_code: string;
   squad_name: string;

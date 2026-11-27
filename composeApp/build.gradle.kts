@@ -150,9 +150,9 @@ android {
 
         // Formato come toc_app: 1.0.01, 1.0.02, ...
 
-        versionCode = 10081
+        versionCode = 10083
 
-        versionName = "1.0.81"
+        versionName = "1.0.83"
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
 

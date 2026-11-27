@@ -54,6 +54,23 @@ class TocSarFacade(
         position: GpsPosition,
     ) = repository.updatePosition(sessionId, position)
 
+    suspend fun upsertLiveTrail(
+        sessionId: String,
+        organizationId: String,
+        points: List<it.ansmi.tocsar.geo.TrackPoint>,
+        isRecording: Boolean = true,
+    ) = repository.upsertLiveTrail(sessionId, organizationId, points, isRecording)
+
+    suspend fun clearLiveTrail(sessionId: String) =
+        repository.clearLiveTrail(sessionId)
+
+    suspend fun loadPeerLiveTrails(
+        viewerOperatorCode: String,
+        organizationId: String,
+        selfSessionId: String?,
+    ): List<PeerLiveTrail> =
+        repository.loadPeerLiveTrails(viewerOperatorCode, organizationId, selfSessionId)
+
     suspend fun sendOperatorAlarm(
         session: OperatorBackendSession,
         message: String,

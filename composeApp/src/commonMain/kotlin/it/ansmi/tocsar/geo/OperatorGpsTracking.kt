@@ -4,7 +4,7 @@ package it.ansmi.tocsar.geo
  * Avvio/stop tracking GPS verso TOC + registrazione TRK (foreground Android / CoreLocation iOS).
  */
 expect object OperatorGpsTracking {
-    fun start(sessionId: String): Boolean
+    fun start(sessionId: String, organizationId: String = ""): Boolean
     fun stop()
     fun startTrkRecording()
     /** Ferma TRK: punti + durata da START (ms). */

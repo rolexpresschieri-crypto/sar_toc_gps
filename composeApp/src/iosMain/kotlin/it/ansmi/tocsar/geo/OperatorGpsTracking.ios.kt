@@ -30,6 +30,10 @@ private object IosGpsRuntime {
         private set
 
     @Volatile
+    var organizationId: String? = null
+        private set
+
+    @Volatile
     var statusLabel: String? = null
         private set
 
@@ -61,10 +65,11 @@ private object IosGpsRuntime {
         }
     }
 
-    fun start(sessionId: String): Boolean {
+    fun start(sessionId: String, organizationId: String = ""): Boolean {
         val id = sessionId.trim()
         if (id.isEmpty()) return false
         this.sessionId = id
+        this.organizationId = organizationId.trim().takeIf { it.isNotEmpty() }
         statusLabel = "GPS: in attesa di permesso…"
         requestTocPushPermission()
         scope.launch {
@@ -78,6 +83,11 @@ private object IosGpsRuntime {
     }
 
     fun stop() {
+        val sid = sessionId
+        val api = facade
+        if (!sid.isNullOrBlank() && api != null) {
+            scope.launch { LiveTrailSync.clear(api, sid) }
+        }
         stopWatch?.invoke()
         stopWatch = null
         heartbeat?.cancel()
@@ -85,6 +95,7 @@ private object IosGpsRuntime {
         sessionWatch?.cancel()
         sessionWatch = null
         sessionId = null
+        organizationId = null
         lastPublished = null
         lastPublishedAtMs = null
         lastTrackFix = null
@@ -103,22 +114,31 @@ private object IosGpsRuntime {
             trkRecording = true
             trkStartedAtMs = nowMs()
         }
+        scope.launch { publishLiveTrail(force = true) }
     }
 
-    fun stopTrkAndTake(): TrkRecordingResult =
-        withTrackLock {
-            trkRecording = false
-            val out = trackPoints.toList()
-            trackPoints.clear()
-            val durationMs =
-                if (trkStartedAtMs > 0L) {
-                    (nowMs() - trkStartedAtMs).coerceAtLeast(0L)
-                } else {
-                    0L
-                }
-            trkStartedAtMs = 0L
-            TrkRecordingResult(points = out, durationMs = durationMs)
+    fun stopTrkAndTake(): TrkRecordingResult {
+        val result =
+            withTrackLock {
+                trkRecording = false
+                val out = trackPoints.toList()
+                trackPoints.clear()
+                val durationMs =
+                    if (trkStartedAtMs > 0L) {
+                        (nowMs() - trkStartedAtMs).coerceAtLeast(0L)
+                    } else {
+                        0L
+                    }
+                trkStartedAtMs = 0L
+                TrkRecordingResult(points = out, durationMs = durationMs)
+            }
+        scope.launch {
+            val sid = sessionId ?: return@launch
+            val api = facade ?: return@launch
+            LiveTrailSync.clear(api, sid)
         }
+        return result
+    }
 
     fun trkSnapshot(): List<TrackPoint> = withTrackLock { trackPoints.toList() }
 
@@ -185,7 +205,7 @@ private object IosGpsRuntime {
         )
     }
 
-    private fun maybeRecordTrk(fix: GeoFix, now: Long) {
+    private suspend fun maybeRecordTrk(fix: GeoFix, now: Long) {
         if (!trkRecording) return
         val lastPoint = trkSnapshot().lastOrNull()
         if (!shouldAcceptTrackFix(lastPoint, lastTrackFix, fix, now, lastAcceptedWallMs)) return
@@ -220,6 +240,21 @@ private object IosGpsRuntime {
         if (!recorded) return
         lastTrackFix = fix
         lastAcceptedWallMs = now
+        publishLiveTrail(force = false)
+    }
+
+    private suspend fun publishLiveTrail(force: Boolean) {
+        if (!trkRecording) return
+        val sid = sessionId ?: return
+        val orgId = organizationId ?: return
+        val api = facade ?: return
+        LiveTrailSync.publishNow(
+            api = api,
+            sessionId = sid,
+            organizationId = orgId,
+            points = trkSnapshot(),
+            force = force,
+        )
     }
 
     private suspend fun maybePublish(sid: String, position: GpsPosition) {
@@ -247,7 +282,8 @@ private object IosGpsRuntime {
 }
 
 actual object OperatorGpsTracking {
-    actual fun start(sessionId: String): Boolean = IosGpsRuntime.start(sessionId)
+    actual fun start(sessionId: String, organizationId: String): Boolean =
+        IosGpsRuntime.start(sessionId, organizationId)
 
     actual fun stop() = IosGpsRuntime.stop()
 
