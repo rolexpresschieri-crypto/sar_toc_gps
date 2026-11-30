@@ -2,6 +2,8 @@ import { enteLogoUrl } from "@/lib/ente-logo";
 import type { SeparationStats, TrkPoint, TrkStats } from "@/lib/trk-analysis";
 import {
   caneConduttoreSeparation,
+  coverageIndex,
+  formatCoverageIndex,
   formatDistance,
   formatDuration,
   formatSpeed,
@@ -78,18 +80,50 @@ function stampLogoOnAllPages(
   }
 }
 
-function statsRows(stats: TrkStats | null): string[][] {
+function coverageSemaforoRgb(light: ReturnType<typeof coverageIndex>["light"]): [number, number, number] {
+  switch (light) {
+    case "green":
+      return [46, 125, 50];
+    case "white":
+      return [245, 245, 245];
+    case "red":
+      return [198, 40, 40];
+    default:
+      return [120, 144, 156];
+  }
+}
+
+function statsRows(
+  stats: TrkStats | null,
+  opts?: { caneVsCond?: TrkStats | null },
+): string[][] {
   if (!stats) {
     return [["(non selezionato)", ""]];
   }
   const timeNote = stats.hasTime ? "si" : "no (solo percorso)";
-  return [
+  const cond = opts?.caneVsCond;
+  const showCoverage = opts !== undefined;
+  const rows: string[][] = [
     ["File", pdfText(stats.name)],
     ["Distanza tracciato", formatDistance(stats.distanceM)],
-    [
+  ];
+  if (showCoverage) {
+    const cov = cond ? coverageIndex(stats.distanceM, cond.distanceM) : null;
+    rows.push([
+      "Indice di copertura",
+      cov ? formatCoverageIndex(cov.value) : "n/d (serve conduttore)",
+    ]);
+    rows.push([
+      "Nota (non e un parametro di prova): 100 = stessa distanza del conduttore; >100 piu copertura (verde); <100 meno (rosso).",
+      "",
+    ]);
+  } else {
+    rows.push([
       "Durata (in moto)",
       stats.hasTime ? formatDuration(stats.durationMs) : "n/d (senza orario)",
-    ],
+    ]);
+  }
+  rows.push(
     [
       "V media",
       stats.hasTime ? formatSpeed(stats.avgSpeedKmh) : "n/d (senza orario)",
@@ -99,7 +133,8 @@ function statsRows(stats: TrkStats | null): string[][] {
       stats.hasTime ? formatSpeed(stats.maxSpeedKmh) : "n/d (senza orario)",
     ],
     ["Orario punti", timeNote],
-  ];
+  );
+  return rows;
 }
 
 function separationRows(sep: SeparationStats): string[][] {
@@ -425,6 +460,7 @@ export async function downloadAnalisiTrkPdf(input: {
     title: string,
     color: [number, number, number],
     stats: TrkStats | null,
+    caneVsCond?: TrkStats | null,
   ) => {
     if (y > pageH - 55) {
       doc.addPage();
@@ -434,20 +470,61 @@ export async function downloadAnalisiTrkPdf(input: {
     doc.setTextColor(...color);
     doc.text(title, margin, y);
     doc.setTextColor(0, 0, 0);
+    const isCane = caneVsCond !== undefined;
+    const cov =
+      isCane && stats && caneVsCond
+        ? coverageIndex(stats.distanceM, caneVsCond.distanceM)
+        : null;
     autoTable(doc, {
       startY: y + 3,
       head: [["Campo", "Valore"]],
-      body: statsRows(stats),
+      body: isCane ? statsRows(stats, { caneVsCond }) : statsRows(stats),
       margin: { left: margin, right: margin },
       styles: { fontSize: 9, cellPadding: 1.8 },
       headStyles: { fillColor: color },
+      didParseCell: (data) => {
+        if (
+          data.section !== "body" ||
+          !Array.isArray(data.row.raw) ||
+          typeof data.row.raw[0] !== "string" ||
+          !data.row.raw[0].startsWith("Nota (non e un parametro")
+        ) {
+          return;
+        }
+        if (data.column.index === 0) {
+          data.cell.colSpan = 2;
+          data.cell.styles.fontStyle = "italic";
+          data.cell.styles.fontSize = 7.5;
+          data.cell.styles.textColor = [100, 100, 100];
+          data.cell.styles.halign = "left";
+          data.cell.styles.cellPadding = { top: 1.2, right: 2, bottom: 2.2, left: 2 };
+        }
+      },
+      didDrawCell: (data) => {
+        if (
+          !cov ||
+          data.section !== "body" ||
+          data.column.index !== 1 ||
+          !Array.isArray(data.row.raw) ||
+          data.row.raw[0] !== "Indice di copertura"
+        ) {
+          return;
+        }
+        const r = 2.3;
+        const cx = data.cell.x + data.cell.width - r - 2.5;
+        const cy = data.cell.y + data.cell.height / 2;
+        doc.setFillColor(...coverageSemaforoRgb(cov.light));
+        doc.setDrawColor(70, 70, 70);
+        doc.setLineWidth(0.25);
+        doc.circle(cx, cy, r, "FD");
+      },
     });
     y = lastTableY(doc, y) + 8;
   };
 
   writeStats("Area da bonificare", COLOR_AREA, input.area);
   writeStats("Conduttore", COLOR_COND, input.conduttore);
-  writeStats("Cane", COLOR_CANE, input.cane);
+  writeStats("Cane", COLOR_CANE, input.cane, input.conduttore);
 
   const sep = caneConduttoreSeparation(canePts, condPts);
   if (y > pageH - 50) {

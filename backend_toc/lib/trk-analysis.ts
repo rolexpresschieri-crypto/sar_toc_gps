@@ -287,6 +287,49 @@ export function formatDistance(m: number): string {
   return `${m.toFixed(0)} m`;
 }
 
+/** Indice copertura cane vs conduttore (distanza). 100 = pari. */
+export type CoverageLight = "green" | "white" | "red" | "na";
+
+export type CoverageIndex = {
+  /** (distanza cane / distanza conduttore) × 100; null se non calcolabile. */
+  value: number | null;
+  light: CoverageLight;
+};
+
+export function coverageIndex(caneDistanceM: number, condDistanceM: number): CoverageIndex {
+  if (
+    !(condDistanceM > 0) ||
+    !Number.isFinite(caneDistanceM) ||
+    !Number.isFinite(condDistanceM) ||
+    caneDistanceM < 0
+  ) {
+    return { value: null, light: "na" };
+  }
+  const value = (caneDistanceM / condDistanceM) * 100;
+  const rounded = Math.round(value);
+  if (rounded > 100) return { value, light: "green" };
+  if (rounded < 100) return { value, light: "red" };
+  return { value, light: "white" };
+}
+
+export function formatCoverageIndex(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return "n/d";
+  return String(Math.round(value));
+}
+
+export function coverageLightLabel(light: CoverageLight): string {
+  switch (light) {
+    case "green":
+      return "verde (>100)";
+    case "white":
+      return "bianco (=100)";
+    case "red":
+      return "rosso (<100)";
+    default:
+      return "n/d";
+  }
+}
+
 export function formatDuration(ms: number | null): string {
   if (ms == null || ms < 0) return "n/d";
   const sec = Math.floor(ms / 1000);

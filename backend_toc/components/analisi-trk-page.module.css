@@ -223,6 +223,58 @@
   font-weight: 600;
 }
 
+.coverageValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.semaforo {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  flex-shrink: 0;
+}
+
+.semaforo_green {
+  background: #2e7d32;
+  box-shadow: 0 0 0 1px #81c784;
+}
+
+.semaforo_white {
+  background: #f5f5f5;
+}
+
+.semaforo_red {
+  background: #c62828;
+  box-shadow: 0 0 0 1px #ef9a9a;
+}
+
+.semaforo_na {
+  background: #546e7a;
+  opacity: 0.7;
+}
+
+.coverageLegendDt {
+  grid-column: 1;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.coverageLegend {
+  margin: 0 0 4px;
+  padding: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #9aa8c7;
+  font-weight: 400;
+  font-style: italic;
+}
+
 .mapWrap {
   height: min(70vh, 640px);
   min-height: 360px;

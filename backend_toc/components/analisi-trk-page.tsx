@@ -18,10 +18,13 @@ import { getSupabaseBrowserClient, restoreAdminSessionFromStorage } from "@/lib/
 import {
   caneConduttoreSeparation,
   computeTrkStats,
+  coverageIndex,
+  formatCoverageIndex,
   formatDistance,
   formatDuration,
   formatSpeed,
   parseTrkPoints,
+  type CoverageIndex,
   type SeparationStats,
   type TrkPoint,
   type TrkStats,
@@ -42,10 +45,13 @@ function StatBlock({
   title,
   stats,
   kind,
+  caneCoverage = null,
 }: {
   title: string;
   stats: TrkStats | null;
   kind: "area" | "cane" | "conduttore";
+  /** Solo cane: distanza cane / distanza conduttore × 100. */
+  caneCoverage?: CoverageIndex | null;
 }) {
   if (!stats) {
     return (
@@ -55,6 +61,8 @@ function StatBlock({
       </div>
     );
   }
+  const showCoverage = kind === "cane";
+  const light = caneCoverage?.light ?? "na";
   return (
     <div className={`${styles.statCard} ${styles[kind]}`}>
       <h3>
@@ -63,8 +71,45 @@ function StatBlock({
       <dl>
         <dt>Distanza</dt>
         <dd>{formatDistance(stats.distanceM)}</dd>
-        <dt>Durata (in moto)</dt>
-        <dd>{stats.hasTime ? formatDuration(stats.durationMs) : "n/d (senza orario)"}</dd>
+        {showCoverage ? (
+          <>
+            <dt>Indice di copertura</dt>
+            <dd className={styles.coverageValue}>
+              <span>{formatCoverageIndex(caneCoverage?.value ?? null)}</span>
+              <span
+                className={`${styles.semaforo} ${styles[`semaforo_${light}`]}`}
+                title={
+                  light === "green"
+                    ? "Verde: copertura > conduttore"
+                    : light === "red"
+                      ? "Rosso: copertura < conduttore"
+                      : light === "white"
+                        ? "Bianco: copertura ≈ conduttore"
+                        : "Assegna anche il conduttore"
+                }
+                aria-label={
+                  light === "green"
+                    ? "semaforo verde"
+                    : light === "red"
+                      ? "semaforo rosso"
+                      : light === "white"
+                        ? "semaforo bianco"
+                        : "semaforo non disponibile"
+                }
+              />
+            </dd>
+            <dt className={styles.coverageLegendDt} aria-hidden />
+            <dd className={styles.coverageLegend}>
+              Nota (non è un parametro di prova): 100 = stessa distanza del conduttore; &gt;100 più
+              copertura (verde); &lt;100 meno (rosso).
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt>Durata (in moto)</dt>
+            <dd>{stats.hasTime ? formatDuration(stats.durationMs) : "n/d (senza orario)"}</dd>
+          </>
+        )}
         <dt>V media</dt>
         <dd>{stats.hasTime ? formatSpeed(stats.avgSpeedKmh) : "n/d (senza orario)"}</dd>
         <dt>V max</dt>
@@ -591,7 +636,16 @@ export default function AnalisiTrkPage() {
           <div className={styles.statsRow3}>
             <StatBlock title="Area" stats={areaStats} kind="area" />
             <StatBlock title="Conduttore" stats={condStats} kind="conduttore" />
-            <StatBlock title="Cane" stats={caneStats} kind="cane" />
+            <StatBlock
+              title="Cane"
+              stats={caneStats}
+              kind="cane"
+              caneCoverage={
+                caneStats && condStats
+                  ? coverageIndex(caneStats.distanceM, condStats.distanceM)
+                  : null
+              }
+            />
           </div>
           <div className={styles.pairWrap}>
             <SeparationBlock
