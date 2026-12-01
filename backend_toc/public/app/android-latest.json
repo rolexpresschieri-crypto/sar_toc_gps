@@ -1,6 +1,6 @@
 {
-  "versionName": "1.0.83",
-  "versionCode": 10083,
-  "apkUrl": "https://toc-sar.vercel.app/app/toc_sar_KMP_1.0.83.apk",
-  "message": "Aggiornamento 1.0.83: traccia TRK live visibile agli altri telefoni se peer_visible. Se il download non parte: https://toc-sar.vercel.app/app/scarica.html"
+  "versionName": "1.0.84",
+  "versionCode": 10084,
+  "apkUrl": "https://toc-sar.vercel.app/app/toc_sar_KMP_1.0.84.apk",
+  "message": "Aggiornamento 1.0.84: non ripesca più notifiche TOC già chiuse/evase. Se il download non parte: https://toc-sar.vercel.app/app/scarica.html"
 }

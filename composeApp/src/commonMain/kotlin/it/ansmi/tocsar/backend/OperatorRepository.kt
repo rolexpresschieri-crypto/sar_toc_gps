@@ -800,29 +800,16 @@ class OperatorRepository(
     private suspend fun fetchPendingTocPushes(
         eqFilters: List<Pair<String, String>>,
     ): List<TocPushLogRow> {
-        val withDismiss =
-            runCatching {
-                rest.getList(
-                    table = "toc_push_logs",
-                    select = "id,title,body,event_id,session_id,squad_id,created_at",
-                    eqFilters = eqFilters,
-                    isNullColumns = listOf("mobile_dismissed_at"),
-                    order = "created_at.desc",
-                    limit = 5,
-                ) { body ->
-                    json.decodeFromString<List<TocPushLogRow>>(body)
-                }
-            }
-        if (withDismiss.isSuccess) {
-            return withDismiss.getOrDefault(emptyList())
-        }
+        // Solo push ancora aperte: mai ripescare righe con mobile_dismissed_at valorizzato
+        // (anche in caso di errore rete → lista vuota, non fallback “ultima push”).
         return runCatching {
             rest.getList(
                 table = "toc_push_logs",
                 select = "id,title,body,event_id,session_id,squad_id,created_at",
                 eqFilters = eqFilters,
+                isNullColumns = listOf("mobile_dismissed_at"),
                 order = "created_at.desc",
-                limit = 1,
+                limit = 5,
             ) { body ->
                 json.decodeFromString<List<TocPushLogRow>>(body)
             }

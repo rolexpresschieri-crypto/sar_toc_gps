@@ -198,6 +198,13 @@ fun App() {
                                 pending.body.ifBlank { pending.title },
                             )
                         }
+                    } else if (pending == null) {
+                        // Chiusa sul TOC / assente: togli banner locale (non ripescare evase).
+                        if (tocMessage != null) {
+                            tocMessage = null
+                            clearTocPushNotification()
+                        }
+                        lastTocPushId = null
                     }
                 }
             }
